@@ -4,6 +4,8 @@
 
 ## First ten in priority order
 
+The [dated pilot review](pilot-review.md) records the observed endpoints, use decisions, proposed rates, retention limits and substitute leads.
+
 |Candidate and official evidence|What to prove|
 |---|---|
 |[GitHub](https://www.githubstatus.com/api)|Statuspage summary, component grouping, repeating incident updates and resolution|

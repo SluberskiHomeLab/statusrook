@@ -36,3 +36,11 @@ Admin pre-provisions a unique issuer and subject against an existing local princ
 ## Machine tokens
 
 Generate 32 random bytes, show once, save digest and prefix. Restrict to selected read scopes with maximum 90 days and default 30. Revoke on owner disable or role downgrade. Never list another user's tokens. Audit issue, last use and revoke. Require TLS, use Authorization Bearer and exclude tokens from URLs and logs.
+
+## Feasibility evidence
+
+The [PostgreSQL probes](../../tests/feasibility/README.md) verify the Better Auth and Drizzle adapter against PostgreSQL 17. An explicit Fastify bridge puts each Fetch `getSetCookie()` result in its own response header and uses the configured origin. The login fixture receives both the session and non-persistent-login cookies, then uses the session to load the authenticated user. To obtain the exact `__Host-statusrook` cookie, the probe sets the full name, disables Better Auth's automatic `__Secure-` prefix and explicitly marks all cookies Secure. The response checks Path=/, HttpOnly, SameSite=Lax and absence of a Domain.
+
+For first-admin claim, acquire the singleton row lock in a Drizzle transaction, validate its digest and expiry, and build the auth adapter over that same transaction. Write the user and credential through the adapter and record the administrator and consumption before committing. The probe rolls back all four writes on a synthetic failure and rejects a second concurrent claim or replay. Keep Argon2id work off the locked section and apply attempt limits before starting a production claim. The native hash probe uses the parameters above and the same verify callback as login.
+
+Retest the transaction and cookie behavior after changing the pinned Better Auth or Drizzle versions. Implementation of the public-facing claim flow, session timing, operator recovery and OIDC remains in the corresponding application issues.
