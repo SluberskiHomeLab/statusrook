@@ -1,0 +1,6 @@
+# Initial maintainer. Revisit when additional reviewers join.
+* @SluberskiHomeLab
+/.github/ @SluberskiHomeLab
+/apps/app/src/auth/ @SluberskiHomeLab
+/providers/ @SluberskiHomeLab
+/LICENSE* @SluberskiHomeLab

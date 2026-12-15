@@ -1,0 +1,28 @@
+# Notification architecture
+
+> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+
+**Guarantee** — one durable intent per event and destination for normal matching, at-least-once external attempts with bounded retries. A remote receiver can accept a request just before the sender crashes. Only a cooperating receiver can suppress every duplicate.
+
+## Processing
+
+1. Collector commits observations and facts. App sweeper derives source freshness and global heartbeat transitions from DB time. Use an app-owned transition ledger with unique (subject, episode, transition) and a restricted event writer, allowing null source for instance health. No network actions from collector-provided URLs.
+2. In event order lock unevaluated rows, determine monitor membership at observation time, match enabled rule versions and current eligibility, create a receipt even for no matches, and group by channel. Unique dedup key is event_key plus channel ID. Store matched rule IDs. Seeded history is silent. If previously alerted, send closure for a matching recovery rule even when recovered severity is below the threshold. Use previous impact for de-escalations. Suppress text-only edits unless updates selected.
+3. Commit receipt and delivery together. Dispatch due IDs into pg-boss with retries disabled there, singleton key delivery ID and bounded retention. Sweep pending and expired leases every 5 seconds to cover lost enqueue. Worker atomically changes a due row to leased with generation, 45-second expiry and started attempt record. Ignore duplicate jobs. Enforce FIFO per channel and incident, bounded global concurrency 4 and one per channel. Supersede obsolete unsent updates on recovery with an explicit summary.
+4. Verify channel version, enabled rules, pause flag and monitor again. Suppress changed credentials or disabled destinations pending explicit admin review. Decrypt only in app, build from trusted structured fields, escape all vendor text and send with a 10-second hard deadline. Cap responses at 16 KiB and discard contents. Commit safe outcome only if generation still matches. Mark an interrupted attempt ambiguous on reclaim.
+5. Retry network errors, 408, 429, 5xx and transient SMTP 4xx. Delays 30 seconds, 2 minutes, 10 minutes, 30 minutes and 2 hours plus up to 20% jitter. Respect longer Retry-After and share per-destination cooldowns. Six attempts total, stop after 24 hours. Permanent 4xx, unsafe DNS, certificate failure and SMTP 5xx go to dead with actionable redacted codes. Acknowledge 2xx only per channel protocol.
+6. History displays event, label, times, count, receipt outcome and reason. “Accepted” means endpoint accepted. Manual replay of terminal items creates a new linked intent with unique replay ID, approval check and audit. Block double-click replay via idempotency. Tests never count as outages. Coalesce storms to one summary per channel per minute past 20 messages/minute. Preserve suppression counts and recovery. Show dead letters and age locally even if every notification path is broken.
+
+## Transport contract
+
+|Destination|Implementation and acceptance|
+|---|---|
+|SMTP|TLS with hostname verification, implicit 465 or required STARTTLS 587. Deployment-approved relay exceptions by exact host/port. Text and escaped HTML, fixed From, validated recipient list, no CR/LF in headers. One envelope per recipient with stable Message-ID and per-recipient results. On retry skip already accepted and permanently refused recipient slots. Surface partial failure in history.|
+|[Slack](https://api.slack.com/messaging/webhooks)|Incoming webhook secret URL, plain fallback text and bounded blocks. Disable unfurls, suppress mentions, require documented success response. Flag revoked hook.|
+|[Discord](https://docs.discord.com/developers/resources/webhook)|Execute webhook with wait=true, bounded embed and empty allowed_mentions.parse. Check confirmation. Obey bucket cooldowns.|
+|[Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook)|Use a Teams Workflow webhook with supported Adaptive Card envelope and compatible trigger auth. Document URL secrecy, owner continuity, co-owner and tenant restrictions. Test real workflow with consent. Avoid [retired connector dependency](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/).|
+|Generic HTTPS|POST application/json to one fixed URL. Require a random ≥32-byte signing secret, no redirects. Accept any 2xx. Provide receiver verification example in docs and test clock skew.|
+
+Generic body v1 contains schemaVersion, eventId, deliveryId, type, providerId, observedAt, incidentId, phase, impact, freshness, scoped component/region IDs, maintenance window and sanitized sourceUrl. Optional fields are null. Use stable bytes across retries. Headers `X-StatusRook-Id`, `X-StatusRook-Timestamp` (Unix seconds) and `X-StatusRook-Signature: v1=<hex>`. Compute HMAC-SHA256 over timestamp, period, delivery ID, period and exact UTF-8 body bytes. Receivers compare in constant time, reject skew over five minutes and retain accepted delivery IDs at least 24 hours. Re-sign on retry. Rotate with temporary dual verification at receiver.
+
+Rule example — select the GitHub monitor, partial or worse, opened/escalated/resolved, email and webhook. A major opening creates two intents. A second matching email rule adds provenance only. An expired feed adds no impact intent. Explicit resolution sends two recoveries. Health notifications use a separate rule. Include this sequence in release tests.

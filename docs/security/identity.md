@@ -1,0 +1,38 @@
+# Authentication and authorization
+
+> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+
+## Access matrix
+
+|Operation|Viewer|Operator|Admin|
+|---|:---:|:---:|:---:|
+|Overview, catalog, scoped history, reports, export, SSE|Yes|Yes|Yes|
+|Own password, sessions and expiring read tokens|Yes|Yes|Yes|
+|Monitor CRUD and rule changes|—|Yes|Yes|
+|Channel names, tests, redacted history, replay and health|—|Yes|Yes|
+|Configure destinations, users, identity grants, retention and audit|—|—|Yes|
+|Change deployment secrets, trusted proxies or mounted providers|—|—|Host only|
+
+Deny by default, centralize route policy and enforce object access on each service call. Never trust roles from form fields or identity-provider claims. One shared organization. All viewers can see monitored services. Read tokens cannot administer or use SSE. Treat operators as trusted to route incident metadata to any previously approved destination.
+
+## Bootstrap, login and recovery
+
+1. Deployment initializes high-entropy secrets locally. A console command creates a random 32-byte claim token, stores only its digest with 15-minute expiry and prints once to the requesting terminal. Never print to container logs or URLs. Limit attempts to five per 15 minutes per trusted client address and a global budget. Allow regeneration only before setup.
+2. Accept the token and first local password over HTTPS or a loopback-only development exception. Use constant-time verification and a locked singleton transaction. Commit the user, credential account, administrator role and consumed marker together. Race loser receives 409. If the auth adapter cannot share a transaction, use a persisted exclusive claim state and idempotent recovery through the console. Never leave public signup reachable. Remaining wizard steps are authenticated and resumable.
+3. Provision users by admin request with single-use setup credential shown once or optional approved SMTP. Reset links expire in 15 minutes, are stored hashed, consumed once, clear other sessions and never land in access logs. Return generic login and reset results. Rate-limit by canonical account and trusted IP, five failures in 15 minutes then increasing delays. Avoid permanent lockout. No third-party password checks.
+4. Local passphrases 15–128 characters, Unicode and paste permitted. Reject common compromised values using an offline list. Configure Better Auth hash/verify callbacks for Argon2id starting at 19 MiB, two passes and parallelism one, random salt per password. Benchmark under container limits, cap two concurrent hashes, rehash on success as policy increases. Validate binaries on both CPU architectures. [OWASP password guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) and [Better Auth email and password](https://better-auth.com/docs/authentication/email-password)
+5. Use server-backed sessions with opaque random cookies. Production cookie `__Host-statusrook`, Path=/, Secure, HttpOnly, SameSite=Lax and no Domain. Configure the actual adapter name explicitly. Set 30-minute idle and 12-hour absolute limits, rotate on login and privilege changes. Background stream activity cannot extend idle time. Disable stale cookie caches. Revoke on disable, reset, role change and logout. Recheck enabled status on every request and periodically on streams.
+6. For writes require exact configured Origin plus CSRF token bound to the session. Limit callback exemptions to the pinned OIDC flow and verify state. Require authentication within five minutes for user, token, channel, issuer mapping and credential changes. Disable credentialed cross-origin requests. [Session controls](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+7. Protect at least one active local admin with a serialized last-admin check. A documented host console recovery command issues a one-use reset for an existing local admin, revokes sessions, records the event and never prints credentials to logs. Rehearse loss of SMTP and IdP together.
+
+## Optional generic OIDC
+
+Use one deployment-configured HTTPS issuer, explicit client ID, encrypted or mounted secret, exact registered callback and fixed application origin. Follow [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) and [OAuth Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html). Require authorization code with PKCE S256, one-use state and nonce, short-lived transaction binding, signature verification against approved issuer JWKS and allowlisted algorithms. Verify issuer exact match, subject, audience, authorized party when required, expiry, issued-at, nonce and userinfo subject consistency. Allow small bounded clock skew. Refresh JWKS once on rotation, fail closed on invalid keys. No implicit flow or arbitrary return URLs.
+
+Admin pre-provisions a unique issuer and subject against an existing local principal. Deny unknown users, auto-registration and email-based linking even with verified email. Provide an audited admin flow for subject replacement and forced logout. Request only openid, profile and email as needed. Do not request offline access. Avoid storing provider tokens and encrypt any unavoidable token fields. Local sign-out always invalidates the app session before optional provider logout. Local login remains available if discovery fails.
+
+**Integration gate** — [Better Auth generic OAuth](https://better-auth.com/docs/plugins/generic-oauth), [Fastify integration](https://better-auth.com/docs/integrations/fastify) and [Drizzle](https://better-auth.com/docs/adapters/drizzle) provide integration paths. Verify ID-token signature, nonce, PKCE, registration hooks and multi-cookie forwarding against the pinned version. If the generic plugin cannot enforce these checks, use a dedicated conformant OIDC client and a reviewed server-side session bridge. Never substitute unverified token decoding.
+
+## Machine tokens
+
+Generate 32 random bytes, show once, save digest and prefix. Restrict to selected read scopes with maximum 90 days and default 30. Revoke on owner disable or role downgrade. Never list another user's tokens. Audit issue, last use and revoke. Require TLS, use Authorization Bearer and exclude tokens from URLs and logs.

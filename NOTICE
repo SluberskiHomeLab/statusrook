@@ -1,0 +1,13 @@
+StatusRook
+Copyright 2026 StatusRook contributors
+
+The default license is AGPL-3.0-only. The root LICENSE contains that license.
+Original provider YAML definitions, the provider schema and reusable provider
+examples in providers/ are licensed under Apache-2.0.
+Original documentation in docs/, Markdown guides and project documentation
+are licensed under CC-BY-4.0. Examples embedded in prose follow the document
+license unless identified separately. See LICENSES/ and REUSE.toml.
+
+The licenses cover original contributions. They grant no permission to
+poll third-party sources, redistribute vendor content or imply endorsement.
+Keep attribution and identify modifications when reusing project materials.

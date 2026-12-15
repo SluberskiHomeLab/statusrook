@@ -1,0 +1,83 @@
+# Provider adapter specification
+
+> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+
+One definition per immutable lowercase slug in `providers/<category>/<id>.yaml`. One trusted implementation per adapter family. CI and collector startup both validate. Contributors choose data, never code. [Candidate register](candidates.csv) tracks research separately from the shipped catalog.
+
+## Definition contract
+
+Illustrative data only. The hostname is reserved for examples. No live feed is authorized by this example.
+
+```yaml
+schemaVersion: 1
+id: example-cloud
+name: Example Cloud
+category: cloud
+homepage: https://status.example.org/
+aliases: [Example]
+sources:
+  - key: public
+    adapter: statuspage
+    endpoint: https://status.example.org/api/v2/summary.json
+    coverage: snapshot
+    capabilities: [components, incidents, maintenance]
+    intervalSeconds: 300
+    minimumSeconds: 300
+    staleAfterSeconds: 900
+    requestsPerHour: 12
+review:
+  termsUrl: https://example.org/terms
+  reviewedOn: "2026-12-14"
+  evidence: "Example only"
+  textPolicy: facts-only
+```
+
+- Root properties above required except aliases. ID matches `^[a-z][a-z0-9-]{1,62}$` and filename. Check case-folded uniqueness across stock, retired, successor and custom namespaces. Category is an approved directory slug. Name and aliases 1–100 characters, at most 20 aliases. One to eight distinct source keys per definition. No duplicate canonical endpoint across independent providers unless explicitly sharing one fetch. Prefer one composite provider over branded duplicates.
+- Source fields above required. Coverage snapshot or events. Capabilities subset of components, regions, incidents, maintenance, impact. Optional adapter-specific mapping, timezone for documented naive timestamps, allowed link hosts and provider-specific quiet periods. Require an upstream reference for each restriction. Integer seconds 60–86400, interval ≥ minimum, stale ≥ 2 × interval, cap 1–3600 requests/hour. Review date, source terms, scope, evidence and content policy required. CI requires separate human approval. YAML cannot grant itself permission.
+- Parse YAML 1.2 core, one document ≤32 KiB and depth ≤12. Reject duplicate keys, anchors, aliases, merges, tags, non-string keys, prototype keys, invalid UTF-8 and unexpected fields. Use trusted JSON Schema 2020-12 with strict Ajv, no coercion/default mutation, no remote references. Check semantic relationships and URLs after schema. Compile once. No expressions, JSONPath scripts, user regex, template evaluation, cookies, executable plugins or arbitrary headers.
+- Custom definitions disabled by default. Local filesystem administrator mounts a read-only directory and supplies an independent exact public host allowlist. Require `local-` prefix, same caps, immutable paths, no secrets and no overrides of bundled IDs. Quarantine bad local entries individually. Reject a bad bundled catalog as a build error. UI may show diagnostics only.
+
+## Adapter interface
+
+Given a validated source, current UTC time, cache validators and cancellation signal, the common transport returns validated status code, validators and a bounded byte stream. Pure parser receives that data and returns coverage, source timestamp if reliable, affected scopes, impact observations, incident updates, maintenance windows, next cursor if supported and typed warnings. Transport owns all requests including pagination. Hard cap three pages per cycle within host and source budgets. Do not commit partial snapshots. No parser may open a socket or access the database.
+
+|Key|Input and mapping|Special acceptance case|
+|---|---|---|
+|statuspage|[Public summary](https://www.githubstatus.com/api) with component IDs, incidents and scheduled maintenance. Use documented history endpoints only if needed.|Map partial_outage to partial, major_outage to major and under_maintenance to a maintenance flag. Missing resolved incident stays open until confirmed.|
+|rss, atom|GUID or Atom id, canonical link, published and updated times, sanitized plain text. Reject DTDs and entities. Use documented state fields only.|Repeated GUID with revised content, reordered feed, timezone offsets, no resolution from disappearance.|
+|json|Allowlisted RFC 6901 pointer paths relative to each item, scalar type checks and literal value maps. No dynamic URLs.|Unknown enum yields unknown plus warning. Missing required collection invalidates snapshot.|
+|instatus|Pin one [public format](https://instatus.com/help/api/public-data) per source. Model summary and [v3](https://developer.instatus.com/public-api) separately.|Collapsed “issues” indicators do not imply major outage. Verify version-specific fixtures.|
+|better-stack|Use documented [public index.json](https://betterstack.com/docs/uptime/status-pages/subscribing-to-status-updates/subscribing-to-api/) or opted-in RSS.|Do not use account administration API. Missing dimensions remain unspecified.|
+|aws|Read only explicitly permitted [public health feeds](https://docs.aws.amazon.com/health/latest/ug/aws-health-dashboard-status.html). Treat as event evidence. No AWS account.|RSS format may change and coverage may be incomplete. Detect drift. Hold release of this definition pending terms review.|
+|azure|Use [Azure Status RSS](https://learn.microsoft.com/en-us/azure/service-health/azure-status-overview), broad impact only.|No inference about subscriptions, tenants or unreported regions.|
+|gcp|Validate [incident JSON schema](https://status.cloud.google.com/incidents.schema.json), IDs, updates, affected products/locations and end fields.|Keep historic region scope when a later revision narrows impact.|
+|custom-api|Maintainer-reviewed TypeScript for a unique documented public protocol when json cannot express the mapping. YAML selects a registered fixed parser.|No contributor-supplied code loaded from YAML. Include error and replay fixtures.|
+|html|Last resort with explicit permission and documented absence of structured feeds. Fixed approved selectors and inert DOM only.|No browser, JS, external loads, login, challenge handling or fallback “healthy” on missing selector. Disable on drift.|
+
+## Fetch and freshness
+
+Use the shared [outbound policy](../security/README.md). Identify the collector with project name, version and public project URL, never an installation ID. Schedule enabled sources only. Effective base B is max of configured floor, upstream minimum, fastest requested supported interval and ceil(3600 / hourly limit). If no operator interval is specified use the provider default. Reserve a slot before every request, including failures and pagination. Use a persistent quota-group row for serialized accounting. Enforce a rolling hourly cap in addition to spacing, sharing by upstream quota group. Initial delay uniform 0–15 seconds after explicit enable, 0–B on restart for newly scheduled work. Preserve existing cooldowns on restart. Successful next attempt after B plus random 0–10% of B. One concurrent request per origin and eight total. Persist request times for the rolling window.
+
+Use ETag and Last-Modified only for a committed good representation of the same URL and mapping hash. A valid 304 refreshes evidence only with that baseline. On invalid 304 retry unconditionally at next allowed slot. No redirects. Success requires valid status, body, expected schema and coverage. Truncated, stale-dated snapshots, challenge pages or impossible timestamps are failures. Cap inflated size at 2 MiB, item count 2,000 and total time 20 seconds. Exceptions require reviewed code and tests. [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110)
+
+On timeouts, 5xx and parse failures wait at least max(B, min(6 hours, B × 2^min(failures,10))) plus jitter. Respect longer Retry-After including HTTP-date, honor host-wide 429 and published quiet periods. For 401/403/404 quarantine after three failures, alert health and require operator recheck or release fix. Never override restrictions for manual refresh.
+
+|Evidence|Display|Notification|
+|---|---|---|
+|First check pending|Pending, no impact asserted|None|
+|No valid baseline after failed check or disabled source|Unavailable with reason, preserve any prior report|Health only|
+|Validated within horizon H = max(staleAfterSeconds, 3 × B)|Fresh with separate impact, scope and maintenance flags|Confirmed transitions only|
+|Last valid age ≥ H|Stale with last reported state and age|One health transition, never implicit impact or recovery|
+|Valid data returns|Fresh, gaps remain unknown|Health restored and any newly confirmed material transition|
+
+Fresh feed and unknown service status may coexist. Compute freshness on read even when the collector is dead. App evaluates heartbeat and source expiry every 15 seconds and creates unique health facts using a constrained insert function with execute permission restricted to the app. Suppress per-source floods during global collector failure. Scope a stale warning to each required input. Display partial coverage if any required source is missing. Do not infer all-clear from incomplete inputs.
+
+## State reducer
+
+1. Normalize to UTC, strip markup, control characters and tracking parameters, validate links against approved hosts, limit titles to 200 and text to 4,000 characters when permitted. Facts-only uses generated factual labels and original links. Preserve observed time separately.
+2. Prefer external ID within a declared namespace. Otherwise use stable canonical incident URL or hash of provider, kind, immutable origin time and upstream scope key. Never key solely by title. If identity is ambiguous keep separate and flag for review. Do not merge across providers. Use the same canonical key for known alternate representations.
+3. Revision identity is upstream update ID or source timestamp with canonical normalized content hash. Without either use a persisted increasing revision based on a change from the latest digest so A→B→A survives. Ignore exact replays. Append late updates to history without overwriting newer facts. Equal-time conflicting states require a deterministic source ranking or quarantine. An explicit newer reopen creates a new transition.
+4. Impact order major > partial > degraded > operational. Unknown is a separate evidence flag. Latest explicit matching effect wins per source and scope. Take worst fresh applicable effect across sources with an incompleteness marker. Planned maintenance never masks real impact. Global applies to all, specific intersects selected dimensions, unspecified shows a warning and follows the monitor opt-in. Never manufacture a component/region cross product.
+5. Upstream-confirmed updates close incidents. A comprehensive valid operational snapshot may close its own component impact interval without resolving a named open incident. Separate maintenance phase from clock-derived expected window. Open gaps at validity expiry and resume on next evidence. Material change keys combine entity, transition and revision. Commit deduplication, segments and events atomically. Seed the first snapshot without a historical alert flood and show any currently active issue immediately.
+
+Testing requires synthetic good, unchanged, malformed, outage, recovery and scope fixtures for each applicable capability, plus family-level adversarial tests. See [catalog review](README.md) for acceptance evidence and legal review.

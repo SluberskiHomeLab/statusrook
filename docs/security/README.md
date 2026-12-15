@@ -1,0 +1,52 @@
+# Threat model and implementation controls
+
+> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+
+Assume a hostile internet, potentially malicious feed publishers and contributors, stolen sessions, and an untrusted LAN. Protect session authority, endpoints and keys, monitoring integrity, private dependency lists, backups and release provenance. Host root and the PostgreSQL owner are trusted recovery principals. A compromised app can use notification secrets. A compromised collector may falsify provider facts. Neither container should control the host.
+
+|Boundary and threat|Initial risk|Control and required evidence|Residual exposure|
+|---|---|---|---|
+|Setup race, credential reuse, session theft|High|[Identity plan](identity.md), replay and concurrent claim tests, no public registration|Compromised host console|
+|Operator bypass, object access, malicious exports|High|Role tests for every operation, scope checks and CSV formula escaping|Authorized viewer disclosure|
+|Feed, YAML or webhook reaches private network|Critical|Outbound policy below, mixed DNS and redirect denial tests, deployment egress filter|Compromised public destination|
+|Parser bomb, HTML injection or forged links|High|Bound parser, inert text, scheme and host checks, CSP and synthetic malformed corpus|Vendor misinformation|
+|Collector reads credentials or forges commands|Critical|Separate grants, no app mounts, typed facts only, bounded app-side fan-out|False status reports|
+|Integration credential in logs or DB copy|Critical|Authenticated encryption, structured allowlist logging, backup key separation and canary secret scans|App runtime compromise|
+|Proxy spoofing, cache leakage, cross-site writes|High|Trusted peer allowlist, fixed base URL, no-store private responses, CSRF and proxy tests|Operator proxy error|
+|Container escape or dependency compromise|Critical|Read-only runtime, minimal privileges, scans, provenance and signed images|Kernel or upstream zero-day|
+|Message replay, runaway spend or mute failure|High|Stable IDs, signatures, quotas, pause switch, redacted audit and dead-letter view|Ambiguous remote acceptance|
+|Disk loss or poisoned restore|High|Encrypted, verified backups and isolated restore drill with outbound delivery disabled|Changes since last backup|
+
+## Outbound policy
+
+Follow [OWASP SSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html). Use one transport policy with explicit profiles for feeds, webhooks, SMTP and identity. Validate at save time and at each connection. Never attempt a “test” request before applying the same rules.
+
+- Parse with a single standards-compliant URL parser. Require HTTPS 443 for HTTP destinations, exact normalized host, no credentials, fragment, ambiguous encoding, unapproved port, IP literals, local suffixes or proxy environment inheritance. Reject redirects. Validate provider and vendor-specific webhook paths against reviewed formats. Generic webhooks require an admin-approved hostname. Never resolve links embedded in messages.
+- Resolve A and AAAA including alias chains, reject mixed safe/unsafe answers, IPv4-mapped IPv6 and all non-global, metadata, loopback, link-local, multicast and reserved ranges. Connect only to the checked address, verify peer address, original SNI, hostname and certificate. Recheck new connections and DNS expiry, partition socket pools by origin and policy. Apply to discovery, JWKS and token endpoints. Never forward credentials across origins.
+- A self-hosted SMTP relay or internal issuer requires a **host-managed** exact destination, approved addresses, port, CA and protocol exception isolated to that integration. No blanket private-network bypass. Never allow provider or webhook access to those exceptions. Block metadata and host management networks at egress. Permit only the PostgreSQL service and required DNS on internal paths. Compose networking alone cannot enforce destination policy. Document host firewall requirements.
+- Limit request time, decoded size, redirects, parser depth and concurrency. Enforce URL rules on catalog import, on new public host approval and on every outbound operation. Fail closed on DNS or policy uncertainty. Report safe reason codes without echoing URLs.
+
+## Keys, logs and software
+
+Use AES-256-GCM with random unique 96-bit nonce per write, authentication tag and associated data binding installation, channel, field and key version. Store ciphertext, nonce and key ID separately from the mounted master key. Never reuse auth signing or HMAC keys. Rotation loads old and new keys, writes only under new, rewraps in batches, validates every record and retains old keys offline for backup lifetime. Fail closed on missing keys. [Cryptographic storage](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
+
+Pino JSON allowlist includes request ID, action, actor ID where needed, response class, timing and safe codes. Drop cookies, bodies, email addresses, URL query and path secrets, authorization headers, SMTP transcripts, OAuth codes and upstream excerpts. Disable ORM parameter logging. Review error serializers and proxy logs with unique canary values. Local retention only. No analytics, external fonts, crash uploads, cloud licensing or update beacons.
+
+Set CSP default-src self, object-src none, base-uri none and frame-ancestors none, exact connect-src, nosniff and no-referrer. Proxy terminates TLS and sets HSTS when HTTPS is enforced. Trust only configured proxy addresses, strip incoming forwarded headers at the edge and reconstruct from the verified peer. Hard-code allowed Host and canonical callback origin. [Fastify trustProxy](https://fastify.dev/docs/latest/Reference/Server/)
+
+## Database and runtime isolation
+
+|Role|Allowed|Denied|
+|---|---|---|
+|Bootstrap DBA|Create DB, owner and runtime roles once|Never passed to app or collector|
+|Migrator|Own schemas, run reviewed DDL, create queue objects and assign grants|No standing runtime use or superuser dependency|
+|App|CRUD on auth and app with restricted audit, watch writes, read catalog/ingest/facts, app-only jobs DML, constrained health function|Provider fact edits, general DDL or role changes|
+|Collector|Read minimal watch projection, maintain catalog/ingest, write normalized facts and counter|auth, app, jobs, audit, rule recipients, other schemas or credentials|
+
+Revoke PUBLIC create and unnecessary database TEMP, schema usage and function execute rights. Set default privileges by owner, fixed search_path, qualify objects and use parameterized SQL. Harden any privileged function with immutable search path and named grants. No untrusted schema on search path. Use narrowly scoped maintenance procedures for pruning, no shared owner DSN. Test negative grants after upgrades. [PostgreSQL schemas](https://www.postgresql.org/docs/17/ddl-schemas.html)
+
+Non-root app and collector, no privileged mode or Docker socket, drop Linux capabilities, no-new-privileges, default seccomp, read-only filesystem, bounded tmpfs, CPU/memory/PID limits and pinned minimal patched images. Verify effective PostgreSQL process identity and writable data paths separately. Require locked dependency installs, approved build scripts, pinned Actions, secret and dependency scans, SBOMs and image signatures per [release process](../operations/README.md).
+
+## Disclosure
+
+Publish SECURITY.md, private GitHub vulnerability reporting and a tested monitored fallback contact before launch. State supported versions, encrypted contact option and safe reproduction expectations. Target acknowledgment in three business days and triage within seven. Contain exposures, revoke affected credentials, prepare private fix and regression tests, coordinate disclosure, issue advisory with versions and mitigations and publish signed patched artifacts. Track dates and corrective actions without disclosing user data.

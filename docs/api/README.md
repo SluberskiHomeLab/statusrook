@@ -1,0 +1,29 @@
+# REST and event contract
+
+> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+
+[OpenAPI 3.1 contract](openapi.json) defines 50 planned operations across 32 paths, inputs, response types, roles and errors. This is a design artifact. Generate runtime schemas and contract tests from one reviewed source in implementation. Base path `/api/v1`, same-origin JSON over HTTPS, UTF-8, RFC 3339 UTC timestamps, UUID internal IDs, opaque provider slugs, durations in seconds and explicit null for missing evidence.
+
+## Rules
+
+- `public` covers minimal setup state, one-time claim and process probes. `viewer` includes all active users. `operator` includes admins. `admin` requires an active administrator. After setup, authenticated browser writes require a valid session, CSRF token, JSON media type and exact Origin. Require recent authentication for privileged actions in [identity plan](../security/identity.md). The initial claim uses a one-use token, canonical Origin and the dedicated bootstrap limit. Bearer tokens are limited to explicitly marked read routes and scopes intersected with current role. Never accept a URL token.
+- Mount only allowlisted Better Auth flows under `/api/auth`, separate from the stable API. Browser client owns sign-in/email, sign-out, get-session, social sign-in, callback and password reset if enabled. Pin actual adapter routes in the integration test. Disable public registration, unrestricted linking and unused endpoints. SSE uses a same-origin session.
+- Collection results use `{items,nextCursor}`. Limit defaults to 25, max 100. Sort newest time then ID descending, catalog by name then ID ascending. Authenticate and bind opaque cursors to filters, user and sort. Reject tampering with 400 and expired cursors with 410. Combine distinct filters with AND. Dates are half-open. Bound searches to 100 characters. Reject unknown body keys, duplicate singular parameters, unsupported media types and bodies above 64 KiB.
+- Mutable detail GET returns a strong ETag based on version. PUT replaces editable fields and DELETE retires. Both need If-Match. Missing is 428, stale is 412. Secrets omitted on edit remain unchanged. Create returns 201 and Location, test/replay returns 202 and a delivery ID. Persist Idempotency-Key for authenticated POSTs for 24 hours per actor, path and request hash. Same key with different body returns 409. For one-time secret responses replay only metadata and require rotation if lost. Never store raw keys or secrets in logs or replay records.
+- Default per-user limits 120 reads and 30 writes/minute, 5 test sends/minute per installation, two simultaneous reports and three SSE streams per user. Login and claim have tighter limits. Return Retry-After on 429 and retryable 503. Use application/problem+json with safe detail, requestId and field codes. Mask resources outside scope with 404. Return 403 for disallowed actions. Never return upstream raw responses, DB errors or secrets.
+- SSE at `/events` uses `id` as decimal event sequence, `event: change` and JSON data containing type and providerId. Treat delivery as at least once. Snapshot includes asOfSeq from the same repeatable-read snapshot. Subscribe with `?after=` on first connect, then Last-Event-ID takes priority. Reauthorize each reconnect and at least every 30 seconds. Return a reset event and close if history expired or client falls >1,000 events behind. Send unnumbered health hints for heartbeat changes. Use periodic refresh for freshness thresholds. [EventSource behavior](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events)
+- GET `/reports` with `Accept: text/csv` streams the same aggregates as JSON. Escape quoting and formula prefixes. Abort on disconnect. Status and history concern enabled monitors and authorized historical scopes. Catalog includes disabled providers. Health probes outside the API expose pass/fail only.
+
+## Example read
+
+`GET /api/v1/overview` after a feed stops responding. The UI displays “Last reported major outage · data stale” and the last validated timestamp. It must never derive current impact solely from the impact field.
+
+```json
+{"asOfSeq":"412","items":[{"providerId":"github","monitorId":"2aabb483-4687-4a54-a31d-f46145c20732","impact":"major","freshness":"stale","lastValidAt":"2026-12-14T12:00:00Z","validUntil":"2026-12-14T12:15:00Z","activeMaintenance":false,"scope":"global"}]}
+```
+
+## Example mutation
+
+An operator posts `{"name":"Source control","providerId":"github","components":[],"regions":[],"includeUnspecified":true,"enabled":true}` to `/monitors` with CSRF and a fresh idempotency key. Response includes id and version. Unknown dimensions return 422 with a field error. If the operator retires this last monitor, queued polls discard results and the history period closes. Editing the provider requires a new monitor.
+
+Breaking changes require a new major path and documented migration period. Additive fields and new error codes are allowed. Clients render unrecognized status values as unknown. Document OpenAPI differences in release notes. Keep auth implementation internals outside the supported script API.

@@ -1,0 +1,8 @@
+# Scaffold only. No runtime services have been implemented.
+# Production will pull the signed image pair selected in .env.
+# Keep PostgreSQL on an internal network and store PG17 data in a named volume.
+# For an external DB omit the bundled profile and configure verified TLS in .env.
+# Bind only the app to loopback by default. Configure trusted proxy addresses
+# explicitly and disable reverse proxy buffering for the event stream.
+# See docs/installation/README.md for the intended configuration contract.
+services: {}
