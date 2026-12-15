@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: feasibility
+      POSTGRES_PASSWORD: disposable-fixture
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "feasibility"]
+      interval: 1s
+      timeout: 2s
+      retries: 40
+  probes:
+    platform: linux/${FEASIBILITY_ARCH:?Set FEASIBILITY_ARCH to amd64 or arm64}
+    build:
+      context: ../..
+      dockerfile: tests/feasibility/Dockerfile
+    environment:
+      FEASIBILITY_ARCH: ${FEASIBILITY_ARCH:?Set FEASIBILITY_ARCH}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  default:
+    internal: true
