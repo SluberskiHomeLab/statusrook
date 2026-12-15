@@ -1,6 +1,6 @@
 # GitHub Actions release design
 
-> Design specification for a future release. Implementation is tracked in the [project milestones](https://github.com/statusrook/statusrook/milestones).
+> This is the target release design. See [current automation and activation requirements](../../.github/WORKFLOWS.md). Publishing stays disabled until the services and their release tests exist.
 
 ## Publication policy
 

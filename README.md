@@ -6,6 +6,8 @@ StatusRook is a free, open-source, self-hosted project for monitoring the third-
 
 ## Explore the project
 
+[CI checks and release setup](.github/WORKFLOWS.md) · [Actions runs](https://github.com/statusrook/statusrook/actions)
+
 [Browse development issues by epic](docs/issues.md)
 
 - [Product requirements](docs/requirements.md) and [milestones](https://github.com/statusrook/statusrook/milestones)

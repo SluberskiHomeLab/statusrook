@@ -209,6 +209,8 @@ def stable(promote):
     require({"Application checks", "Build and scan app", "Build and scan collector",
              "Test exact pair on amd64", "Test exact pair on arm64", "Sign and publish channel"}
             <= passed, "The beta did not pass every release gate")
+    require(source["conclusion"] == "success" and source["head_branch"] == "main"
+            and source["event"] == "push", "Expected a successful main push")
     if not promote:
         run("gh", "run", "download", str(rid), "--repo", REPO, "-n", f"beta-{sha}-{attempt}", "-D", DIR)
     record = validate_evidence(sha, rid, attempt)

@@ -43,7 +43,7 @@ jobs:
           reuse lint
           python .github/ci/contracts.py
           python .github/ci/test_contracts.py
-          python .github/ci/release.py test
+          python .github/ci/test_release.py
           docker compose config --quiet
           docker compose -f docker-compose-dev.yml config --quiet
       - name: Audit dependencies and run workspace checks
