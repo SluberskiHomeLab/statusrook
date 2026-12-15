@@ -1,0 +1,28 @@
+name: Security rescan
+on:
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rescan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/ci/tools.sh check
+      - run: trivy fs --no-progress --scanners vuln --severity HIGH,CRITICAL --exit-code 1 .
+      - name: Scan available release indexes without registry credentials
+        if: vars.PUBLISH_IMAGES == 'true'
+        run: |
+          for tag in stg beta latest; do
+            if [[ "$tag" == latest && -z "$(git ls-remote --tags https://github.com/statusrook/statusrook.git 'refs/tags/v*')" ]]; then continue; fi
+            for service in app collector; do
+              for platform in linux/amd64 linux/arm64; do
+                trivy image --no-progress --platform "$platform" --severity HIGH,CRITICAL --exit-code 1 "statusrook/$service:$tag"
+              done
+            done
+          done

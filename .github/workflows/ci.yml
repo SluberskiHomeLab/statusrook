@@ -1,0 +1,182 @@
+name: Application
+on:
+  pull_request:
+    branches: [stg, main]
+  push:
+    branches: [stg, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHANNEL: ${{ github.ref == 'refs/heads/main' && 'beta' || 'stg' }}
+
+jobs:
+  checks:
+    name: Application checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      runtime: ${{ steps.runtime.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r .github/ci/requirements.txt
+      - name: Check workflows, secrets, licenses and contracts
+        run: |
+          bash .github/ci/tools.sh check
+          reuse lint
+          python .github/ci/contracts.py
+          python .github/ci/test_contracts.py
+          python .github/ci/release.py test
+          docker compose config --quiet
+          docker compose -f docker-compose-dev.yml config --quiet
+      - name: Audit dependencies and run workspace checks
+        run: |
+          pnpm audit --audit-level high
+          for task in lint typecheck test; do pnpm -r --if-present run "$task"; done
+      - name: Container and integration gate
+        id: runtime
+        env:
+          PUBLISH_IMAGES: ${{ vars.PUBLISH_IMAGES }}
+        run: bash .github/ci/runtime.sh
+  candidates:
+    name: Build and scan ${{ matrix.service }}
+    needs: checks
+    if: >-
+      github.event_name == 'push' && github.repository == 'statusrook/statusrook' &&
+      needs.checks.outputs.runtime == 'true' && vars.PUBLISH_IMAGES == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [app, collector]
+    environment: ${{ github.ref == 'refs/heads/main' && 'docker-beta' || 'docker-staging' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: bash .github/ci/tools.sh
+      - name: Authenticate to Docker Hub
+        env:
+          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          : "${USERNAME:?Missing Docker Hub username}" "${TOKEN:?Missing Docker Hub token}"
+          printf '%s' "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+      - name: Build one candidate index
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: statusrook/${{ matrix.service }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/statusrook/statusrook
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          sbom: true
+          provenance: mode=max
+      - name: Inspect platforms, export SBOMs and scan digests
+        run: python3 .github/ci/release.py scan ${{ matrix.service }} ${{ steps.image.outputs.digest }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: index-${{ matrix.service }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
+  acceptance:
+    name: Test exact pair on ${{ matrix.arch }}
+    needs: candidates
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: index-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: evidence
+      - name: Test without registry credentials
+        run: |
+          export APP_IMAGE="statusrook/app@$(cat evidence/app.digest)"
+          export COLLECTOR_IMAGE="statusrook/collector@$(cat evidence/collector.digest)"
+          docker pull "$APP_IMAGE"
+          docker pull "$COLLECTOR_IMAGE"
+          pnpm run test:smoke
+          pnpm run test:integration
+          if [[ "$CHANNEL" == beta ]]; then
+            for suite in e2e install external-db upgrade rollback; do pnpm run "test:$suite"; done
+          fi
+  publish:
+    name: Sign and publish channel
+    needs: acceptance
+    environment: ${{ github.ref == 'refs/heads/main' && 'docker-beta' || 'docker-staging' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r .github/ci/requirements.txt
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: index-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: evidence
+      - name: Authenticate to Docker Hub
+        env:
+          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          : "${USERNAME:?Missing Docker Hub username}" "${TOKEN:?Missing Docker Hub token}"
+          printf '%s' "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+      - name: Verify branch head and publish the exact pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/ci/release.py publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.CHANNEL }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

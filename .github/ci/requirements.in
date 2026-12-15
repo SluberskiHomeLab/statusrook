@@ -1,0 +1,4 @@
+openapi-spec-validator
+jsonschema[format-nongpl]
+pyyaml
+reuse[charset-normalizer]

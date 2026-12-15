@@ -1,0 +1,83 @@
+name: Promote stable
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Canonical X.Y.Z
+        required: true
+        type: string
+      beta_sha:
+        description: Full tested beta commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: stable-promotion
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  BETA_SHA: ${{ inputs.beta_sha }}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Require an enabled release on main
+        env:
+          ENABLED: ${{ vars.PUBLISH_IMAGES }}
+        run: |
+          test "$GITHUB_REPOSITORY" = statusrook/statusrook
+          test "$GITHUB_REF" = refs/heads/main
+          test "$ENABLED" = true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: bash .github/ci/tools.sh
+      - name: Verify originating run, signatures, platforms and scan results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/release.py verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 3
+  promote:
+    needs: verify
+    environment: docker-stable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence
+      - name: Authenticate to Docker Hub
+        env:
+          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          : "${USERNAME:?Missing Docker Hub username}" "${TOKEN:?Missing Docker Hub token}"
+          printf '%s' "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+      - name: Promote indexes without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/release.py promote
