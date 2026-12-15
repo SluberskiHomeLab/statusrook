@@ -64,7 +64,13 @@ node packages/db/src/develop.mjs exec app node apps/app/src/cli/host.mjs setup-t
 
 Make edits under either service's `src/` directory. Each Node watcher restarts its own service. For a schema or dependency change, rebuild the development image and run Compose again. `STATUSROOK_DEV_PORT` changes the loopback port and configured browser origin together. Open the hostname `localhost` for local exact-origin checks. The only published port is the app on loopback. Keep the generated development files in ignored `secrets/development/` and preserve them with the development volume. Use `node packages/db/src/develop.mjs down` to stop. The basic command preserves the local database.
 
-An operator can issue an administrator password reset from the host without SMTP. Find the administrator UUID in the local app and run this command. Paste the returned token into **Set or reset a passphrase**. Tokens expire after 15 minutes. Use an interactive terminal and keep the value out of logs and URLs.
+An operator can issue an administrator password reset from the host without SMTP. Run the reset command with the administrator UUID. If the app is inaccessible, use the local database console to list enabled administrators before selecting the account.
+
+```sh
+node packages/db/src/develop.mjs exec postgres psql -U postgres -d statusrook -c 'SELECT u.id, u.email FROM auth."user" u JOIN app.principal p ON p.user_id = u.id WHERE p.enabled AND p.role = $$admin$$'
+```
+
+Paste the returned token into **Set or reset a passphrase**. Tokens expire after 15 minutes. Use an interactive terminal and keep the value out of logs and URLs.
 
 ```sh
 node packages/db/src/develop.mjs exec app node apps/app/src/cli/host.mjs reset-admin ADMIN_UUID

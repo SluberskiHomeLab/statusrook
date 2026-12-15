@@ -4,6 +4,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { fromNodeHeaders } from 'better-auth/node'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { hashPassword, verifyPassword } from './passwords.mjs'
+import { sendProblem } from '../api/problem.mjs'
 import * as schema from './schema.mjs'
 
 export function createAuth(connection, { origin, secret, development }) {
@@ -48,10 +49,15 @@ export async function forwardAuth(auth, origin, request, reply) {
     headers,
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
   }))
+  if (!response.ok) {
+    return sendProblem(reply, response.status === 429 ? 429 : 401,
+      response.status === 429 ? 'Try again later' : 'Sign in required')
+  }
   for (const [name, value] of response.headers) {
     if (name !== 'set-cookie') reply.header(name, value)
   }
   const cookies = response.headers.getSetCookie()
   if (cookies.length) reply.header('set-cookie', cookies)
-  return reply.code(response.status).send(response.body ? await response.text() : undefined)
+  // The browser uses only the HttpOnly cookie. Do not return Better Auth's raw bearer token.
+  return reply.send({ ok: true })
 }

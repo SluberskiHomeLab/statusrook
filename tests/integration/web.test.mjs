@@ -49,6 +49,7 @@ test('the app shell and identity lifecycle use isolated PostgreSQL', { timeout: 
   async function login(email, pass = password) {
     const result = await req('POST', '/api/auth/sign-in/email', { body: { email, password: pass } })
     assert.equal(result.statusCode, 200, 'fixture login')
+    assert.deepEqual(result.json(), { ok: true })
     const cookies = result.headers['set-cookie']
     assert.ok(Array.isArray(cookies) && cookies.length >= 2)
     const signed = cookies.find((entry) => entry.startsWith('__Host-statusrook='))
