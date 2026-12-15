@@ -8,3 +8,7 @@ Start with the [open issues](https://github.com/statusrook/statusrook/issues). E
 4. Review the diff and record test evidence before merging. While there is one maintainer, use documented self-review. Require independent review when staffing permits.
 
 Contribute only material you have the right to license under the [license for its path](NOTICE). Retain existing notices and include attribution for third-party material. Report security concerns through [SECURITY.md](SECURITY.md).
+
+By submitting a contribution, you confirm you have the right to submit it under the same license recipients receive for that path. Identify third-party material and its provenance in the PR. No separate contributor license agreement is required.
+
+The full application is distributed under the approved open-source licenses, including features shipped in the public images. Downstream users may modify, redistribute and use it commercially under those licenses. Each release must provide the corresponding source for the exact image revision, including build scripts and the lockfile. Preserve required notices and make the matching source available to remote users of modified builds as required by the [AGPL](LICENSES/AGPL-3.0-only.txt).

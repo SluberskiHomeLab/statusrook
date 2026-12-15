@@ -12,13 +12,15 @@ All workflow definitions live in [workflows](workflows). Actions use full commit
 
 Use the GitHub check **Application checks** on pull requests to both branches. A solo maintainer can merge their own PR when checks and review conversations are clear. Keep stg current with main. Tagged releases are immutable. Maintain version history by releasing corrections under new versions.
 
+The [repository controls](../docs/security/repository.md) describe public and private boundaries, forked PR permissions and the solo review record.
+
 ## Before publishing images
 
-The current Dockerfiles describe intended build boundaries only. CI reports this explicitly and skips downstream image jobs. No test image or live release has been published. Setting PUBLISH_IMAGES prematurely fails the gate. Manual dispatch of Application checks never publishes.
+CI builds and runs the app and collector `foundation` targets on both supported architectures. They are local compilation checks. Publishing the service images requires both Dockerfiles to provide a `runtime` target and pass the integration gate. Setting PUBLISH_IMAGES prematurely fails the gate. Manual dispatch of Application checks never publishes.
 
-1. Supply real app and collector Dockerfiles using the repository root as context. Populate both Compose files. Implement the root pnpm test scripts before enabling publication. The smoke and integration suites must consume APP_IMAGE and COLLECTOR_IMAGE, including digest references. Keep fixtures synthetic.
+1. Add both service `runtime` targets using the repository root as context. Populate both Compose files. Implement the root pnpm test scripts before enabling publication. The smoke and integration suites must consume APP_IMAGE and COLLECTOR_IMAGE, including digest references. Keep fixtures synthetic.
 2. Both branches require `test:smoke` and `test:integration`. Main also requires `test:e2e`, `test:install`, `test:external-db`, `test:upgrade` and `test:rollback`. The release checks repeat on native amd64 and arm64 runners against pulled candidates. Job failures block channel publication.
-3. Create public Docker Hub repositories `statusrook/app` and `statusrook/collector`. Configure [GitHub environments](https://github.com/statusrook/statusrook/settings/environments) as follows. Supply DOCKERHUB_USERNAME as an environment variable and DOCKERHUB_TOKEN as an environment secret in each. Use separately revocable read/write tokens with the narrowest available scopes. Never put credentials in the checkout. GitHub OIDC supplies keyless signing identity.
+3. Verify ownership and plan eligibility and create both public repositories. Follow the [Docker Hub publisher guide](../docs/operations/docker-hub.md) for credentials. Configure [GitHub environments](https://github.com/statusrook/statusrook/settings/environments) as follows. GitHub OIDC supplies keyless signing identity.
 
 |Environment|Allowed branch|Purpose|
 |---|---|---|
