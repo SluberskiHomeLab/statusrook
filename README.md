@@ -27,7 +27,7 @@ StatusRook is a free, open-source, self-hosted project for monitoring the third-
 
 The planned runtime has two public images, `statusrook/app` and `statusrook/collector`, and PostgreSQL. A temporary job runs migrations. Operators retain their data. No project account, mandatory telemetry or subscription is required. See the [deployment design](docs/installation/README.md).
 
-For workspace development use Node 24 and pnpm 10.28.0. Run `pnpm install --frozen-lockfile` and `pnpm -r list --depth -1` to inspect the packages. Docker and Compose files currently document boundaries only.
+See the [workspace build guide](docs/architecture/workspace.md) for pinned tools and local builds of the app and collector scaffolds.
 
 ## Licensing
 
@@ -36,5 +36,6 @@ For workspace development use Node 24 and pnpm 10.28.0. Run `pnpm install --froz
 |Application, collector, packages, tests and tooling|[AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt)|
 |Original provider definitions and their schema|[Apache-2.0](LICENSES/Apache-2.0.txt)|
 |Original documentation and guides|[CC BY 4.0](LICENSES/CC-BY-4.0.txt)|
+|Original branding artwork under `branding/`|[CC BY 4.0](LICENSES/CC-BY-4.0.txt)|
 
-See [NOTICE](NOTICE) for scope and attribution. Third-party service names and upstream data are subject to their respective rights.
+See [NOTICE](NOTICE) for scope and attribution and [TRADEMARKS.md](TRADEMARKS.md) for use of the project name and marks. Third-party service names and upstream data are subject to their respective rights.

@@ -1,19 +1,19 @@
 version = 1
 
 [[annotations]]
-path = ["apps/**", "packages/**", "tests/**", ".github/**", "package.json", "pnpm-*.yaml", "tsconfig.json", ".gitignore", ".gitattributes", ".dockerignore", ".env.example", "docker-compose*.yml", "NOTICE", "REUSE.toml", ".nvmrc", "providers/**/.gitkeep"]
+path = ["apps/**", "packages/**", "tests/**", ".github/**", "package.json", "pnpm-*.yaml", "tsconfig.json", ".gitignore", ".gitattributes", ".dockerignore", ".env.example", "docker-compose*.yml", "NOTICE", "REUSE.toml", ".nvmrc", ".npmrc", "providers/**/.gitkeep"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 StatusRook contributors"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 [[annotations]]
-path = ["providers/**/*.yaml", "providers/schema.json", "providers/examples/**"]
+path = ["providers/**/*.yaml", "providers/**/*.yml", "providers/schema.json", "providers/examples/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 StatusRook contributors"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["docs/**", "*.md", "**/*.md"]
+path = ["docs/**", "branding/**", "*.md", "**/*.md"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 StatusRook contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
